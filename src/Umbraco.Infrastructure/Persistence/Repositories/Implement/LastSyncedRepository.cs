@@ -59,7 +59,7 @@ public class LastSyncedRepository : RepositoryBase, ILastSyncedRepository
         {
             MachineId = _machineInfoFactory.GetMachineIdentifier(),
             LastSyncedInternalId = id,
-            LastSyncedDate = DateTime.Now,
+            LastSyncedDate = DateTime.UtcNow,
         };
 
         await Database.InsertOrUpdateAsync(
@@ -80,7 +80,7 @@ public class LastSyncedRepository : RepositoryBase, ILastSyncedRepository
         {
             MachineId = _machineInfoFactory.GetMachineIdentifier(),
             LastSyncedExternalId = id,
-            LastSyncedDate = DateTime.Now,
+            LastSyncedDate = DateTime.UtcNow,
         };
 
         await Database.InsertOrUpdateAsync(
@@ -102,9 +102,11 @@ public class LastSyncedRepository : RepositoryBase, ILastSyncedRepository
                 .From<CacheInstructionDto>();
         var maxId = await Database.ExecuteScalarAsync<int>(maxIdSql);
 
+        // The date only changes when a server processes new instructions, so an old entry that points at the newest
+        // instruction belongs to a server that is still up to date. Deleting it would force a cold boot on the next restart.
         Sql sql =
             new Sql().Append(
-                @$"DELETE FROM {QuoteTableName("umbracoLastSynced")} WHERE {QuoteColumnName("lastSyncedDate")} < @pruneDate OR {QuoteColumnName("lastSyncedInternalId")} > @maxId AND {QuoteColumnName("lastSyncedExternalId")} > @maxId;",
+                @$"DELETE FROM {QuoteTableName("umbracoLastSynced")} WHERE ({QuoteColumnName("lastSyncedDate")} < @pruneDate AND ({QuoteColumnName("lastSyncedExternalId")} IS NULL OR {QuoteColumnName("lastSyncedExternalId")} <> @maxId)) OR ({QuoteColumnName("lastSyncedInternalId")} > @maxId AND {QuoteColumnName("lastSyncedExternalId")} > @maxId);",
                 new { pruneDate, maxId });
 
         await Database.ExecuteAsync(sql);

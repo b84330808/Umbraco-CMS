@@ -137,6 +137,45 @@ public class LastSyncedManagerTest : UmbracoIntegrationTest
     }
 
     [Test]
+    public async Task Delete_Keeps_Old_Entry_That_Is_Up_To_Date()
+    {
+        int newestInstructionId = AddInstruction();
+        await manager.SaveLastSyncedExternalAsync(newestInstructionId);
+        manager.ClearLocalCache();
+
+        await manager.DeleteOlderThanAsync(DateTime.UtcNow + TimeSpan.FromDays(1));
+
+        Assert.AreEqual(newestInstructionId, await manager.GetLastSyncedExternalAsync());
+    }
+
+    [Test]
+    public async Task Delete_Removes_Old_Entry_That_Is_Behind()
+    {
+        int processedInstructionId = AddInstruction();
+        AddInstruction();
+        await manager.SaveLastSyncedExternalAsync(processedInstructionId);
+        manager.ClearLocalCache();
+
+        await manager.DeleteOlderThanAsync(DateTime.UtcNow + TimeSpan.FromDays(1));
+
+        Assert.IsNull(await manager.GetLastSyncedExternalAsync());
+    }
+
+    [Test]
+    public async Task Delete_Compares_Entry_Date_In_Utc()
+    {
+        await manager.SaveLastSyncedExternalAsync(5);
+        manager.ClearLocalCache();
+
+        await manager.DeleteOlderThanAsync(DateTime.UtcNow - TimeSpan.FromMinutes(1));
+        Assert.AreEqual(5, await manager.GetLastSyncedExternalAsync());
+        manager.ClearLocalCache();
+
+        await manager.DeleteOlderThanAsync(DateTime.UtcNow + TimeSpan.FromMinutes(1));
+        Assert.IsNull(await manager.GetLastSyncedExternalAsync());
+    }
+
+    [Test]
     public async Task Delete_Out_Of_Sync_Id()
     {
         await using (ScopeProvider.CreateScope())
@@ -154,9 +193,17 @@ public class LastSyncedManagerTest : UmbracoIntegrationTest
             Assert.NotNull(await manager.GetLastSyncedExternalAsync());
             manager.ClearLocalCache();
 
-            await manager.DeleteOlderThanAsync(DateTime.Now);
+            await manager.DeleteOlderThanAsync(DateTime.UtcNow);
 
             Assert.Null(await manager.GetLastSyncedExternalAsync());
         }
+    }
+
+    private int AddInstruction()
+    {
+        using IScope scope = ScopeProvider.CreateScope(autoComplete: true);
+        var repo = new CacheInstructionRepository((IScopeAccessor)ScopeProvider);
+        repo.Add(new CacheInstruction(0, DateTime.UtcNow, "{}", "Test", 1));
+        return repo.GetMaxId();
     }
 }
